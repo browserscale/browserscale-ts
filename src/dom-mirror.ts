@@ -1,3 +1,4 @@
+import { CommandError } from "./errors.ts";
 import type { DomEvent } from "./gen/wrc_pb.ts";
 import type { Locator } from "./locator.ts";
 
@@ -441,6 +442,29 @@ export class DomMirror {
     return keys
       .map((k) => this.nodes.get(k))
       .filter((n): n is DomNode => n !== undefined);
+  }
+
+  /**
+   * @internal Called by Page.mirrorDom for the opening snapshot. A page that
+   * has just opened, or is navigating, answers mirror_failed for a moment: its
+   * document is being replaced and the one that follows cannot be serialized
+   * yet. That is the window resync() waits out, and a mirror started the
+   * moment a tab is reported open lands in it, so the first snapshot gets the
+   * same patience. Any other failure is thrown as it comes.
+   */
+  async open(): Promise<void> {
+    let last: unknown;
+    for (let attempt = 0; attempt < RESYNC_ATTEMPTS; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, RESYNC_RETRY_MS));
+      try {
+        this.install(await this.transport.start(this.options));
+        return;
+      } catch (err) {
+        if (!(err instanceof CommandError) || err.code !== "mirror_failed") throw err;
+        last = err;
+      }
+    }
+    throw last;
   }
 
   /**

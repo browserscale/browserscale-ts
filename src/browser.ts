@@ -6,7 +6,6 @@ import { WebSocketTransport } from "./ws-transport.ts";
 export { CloudBrowser } from "./client.ts";
 export { Page } from "./page.ts";
 export { WebSocketTransport } from "./ws-transport.ts";
-export { BrowserConfig } from "./config.ts";
 
 // Locator + constructors
 export {
@@ -98,8 +97,6 @@ export type {
   ReadCanvasResult,
   DOMResult,
   InspectResult,
-  RentResponse,
-  BrowserInfo,
   SessionUsage,
 } from "./types.ts";
 
@@ -175,6 +172,9 @@ export type {
   UaBrand,
 } from "./identity.ts";
 
+// The identity a session has (what its pages see of the device)
+export type { Identity } from "./rent.ts";
+
 // Auth / DBSC (portable signed-in persona)
 export type { AuthSession, DbscSession } from "./auth-session.ts";
 
@@ -186,15 +186,20 @@ export type { AuthSession, DbscSession } from "./auth-session.ts";
  *
  * Use this from a browser context: the WebSocket transport framing is
  * defined by {@link WebSocketTransport} and is served directly by the
- * browserscale session host. The session must already exist server-side; unlike
- * {@link rentBrowser} this does not call the rent API. Closing the
- * returned handle (via {@link CloudBrowser.stopBrowser}) only closes the
- * transport — the rental stays alive.
+ * browserscale session host. The session must already exist server-side:
+ * this does not call the rent API. {@link CloudBrowser.stopBrowser} on the
+ * returned handle leaves the rental alive: a session token drives its
+ * session but does not end it.
+ *
+ * The session is opened with a session token, never with the account's API
+ * key, which has no place in a web page: the token opens this one session
+ * and nothing else of the account. Your backend gets it where it rents -
+ * `getSessionToken()` of the handle, or `sessionToken(sessionId)` of the
+ * client - and gives it to the page.
  *
  * @param wsUrl - WebSocket URL (ws:// or wss://) of the session host
  * @param sessionId - id of the existing session
- * @param apiKey - API key authorizing access to the session
- * @param fingerprint - browser fingerprint id; empty if unknown
+ * @param sessionToken - a token of that session
  *
  * @returns CloudBrowser attached to the existing session
  *
@@ -202,16 +207,16 @@ export type { AuthSession, DbscSession } from "./auth-session.ts";
  * const browser = createWebSocketBrowser(
  *   "wss://session-abc.browserscale.example.com/ws",
  *   sessionId,
- *   apiKey,
+ *   sessionToken,
  * );
+ * const page = await browser.focusedPage();
  * await page.navigate("https://example.com");
  */
 export function createWebSocketBrowser(
   wsUrl: string,
   sessionId: string,
-  apiKey: string,
-  fingerprint: string = "",
+  sessionToken: string,
 ): CloudBrowser {
   const transport = new WebSocketTransport(wsUrl);
-  return new CloudBrowser(transport, sessionId, apiKey, fingerprint);
+  return new CloudBrowser(transport, sessionId, sessionToken);
 }

@@ -17,7 +17,7 @@ type BrowserRpcClient = Client<typeof Browser>;
 export interface ReactionScope {
   client: BrowserRpcClient;
   sessionId: string;
-  apiKey: string;
+  sessionToken: string;
   pageId: string;
 }
 
@@ -30,7 +30,7 @@ export async function addReaction(
   const req = create(AddReactionRequestSchema, {
     sessionId: s.sessionId,
     pageId: s.pageId,
-    apiKey: s.apiKey,
+    sessionToken: s.sessionToken,
   });
   if (match.selector) req.matchSelector = match.selector;
   if (match.jsExpression) req.matchJsExpression = match.jsExpression;
@@ -58,7 +58,7 @@ export async function removeReaction(s: ReactionScope, reactionId: string): Prom
   const resp = await s.client.removeReaction(
     create(RemoveReactionRequestSchema, {
       sessionId: s.sessionId,
-      apiKey: s.apiKey,
+      sessionToken: s.sessionToken,
       reactionId,
     }),
   );
@@ -71,7 +71,7 @@ export async function listReactions(s: ReactionScope): Promise<ReactionInfo[]> {
     create(ListReactionsRequestSchema, {
       sessionId: s.sessionId,
       pageId: s.pageId,
-      apiKey: s.apiKey,
+      sessionToken: s.sessionToken,
     }),
   );
   throwCommandError("listReactions", resp.error);

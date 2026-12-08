@@ -64,7 +64,7 @@ jobs:
           npm install ../browserscale-ts-*.tgz
           node --input-type=module -e '
             const m = await import("browserscale-ts");
-            for (const name of ["rentBrowser", "connectSession", "CloudBrowser", "BrowserConfig", "WaitError"]) {
+            for (const name of ["Browserscale", "RentError", "parseProxy", "CloudBrowser", "WaitError"]) {
               if (!m[name]) throw new Error(`missing export ${name}`);
             }
             await import("browserscale-ts/browser");

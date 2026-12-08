@@ -10,8 +10,13 @@ import "google/protobuf/empty.proto";
 // Service
 // ──────────────────────────────────────────────────────────────────────
 //
-// Every RPC carries `session_id` + `api_key` for authentication. The
-// session implicitly identifies the browser context that was created at
+// Every RPC carries `session_id` + `session_token` for authentication.
+// The token is the session's own: rent returns one, and the account's key
+// gets further ones from the rent API. It opens that one session and
+// nothing else of the account, and ends with the session. The account's
+// API key is not taken here.
+//
+// The session implicitly identifies the browser context that was created at
 // rent time, so the WRC.pdl `browserContextId` / `contextId` parameters
 // are not exposed on the wire (server resolves them from session_id).
 //
@@ -345,7 +350,7 @@ message PageInfo {
 
 message CreatePageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message CreatePageResponse {
@@ -360,7 +365,7 @@ message CreatePageResponse {
 
 message GetFocusedPageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message GetFocusedPageResponse {
@@ -369,13 +374,13 @@ message GetFocusedPageResponse {
 
 message FocusPageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 }
 
 message ClosePageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 }
 
@@ -391,7 +396,7 @@ message ClosePageResponse {
 
 message StreamContextEventsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 // One change to the context's pages.
@@ -872,7 +877,7 @@ message ReactionInfo {
 
 message AddReactionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // The page the reaction belongs to. Empty: it belongs to the session's
   // browser and is armed on every page, the open ones and those opened later,
   // firing once on each.
@@ -913,7 +918,7 @@ message AddReactionResponse {
 
 message RemoveReactionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Id returned by AddReaction.
   string reaction_id = 3;
 }
@@ -930,7 +935,7 @@ message RemoveReactionResponse {
 
 message ListReactionsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // The page to list: its own reactions and those for every page that have
   // not fired there yet. Empty: the reactions registered for every page.
   string page_id = 3;
@@ -1120,7 +1125,7 @@ message MoveError {
 
 message SetProxyRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Empty/omitted = clear the proxy.
   optional string proxy_host = 3;
   optional int32 proxy_port = 4;
@@ -1135,7 +1140,7 @@ message SetProxyRequest {
 
 message GetPagesRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message GetPagesResponse {
@@ -1187,7 +1192,7 @@ message SessionUsage {
 
 message GetUsageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message GetUsageResponse {
@@ -1203,7 +1208,7 @@ message GetUsageResponse {
 
 message NavigateRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   string url = 4;
   optional string referrer = 5;
@@ -1221,7 +1226,7 @@ message NavigateResponse {
 
 message LoadHTMLRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   string url = 4;
   string html = 5;
@@ -1235,7 +1240,7 @@ message LoadHTMLRequest {
 
 message EvaluateRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   string expression = 4;
   // Where the expression runs (see Container): the document the chain leads
@@ -1282,7 +1287,7 @@ message EvaluateResponse {
 // colliding with the rpc method name "WaitForAnyRequest" (network intercept).
 message WaitForAnyParams {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   // Each condition says where it looks (WaitCondition.in).
   repeated WaitCondition conditions = 4;
@@ -1302,7 +1307,7 @@ message WaitForAnyParams {
 
 message SelectOptionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -1321,7 +1326,7 @@ message SelectOptionRequest {
 
 message ScrollToRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -1332,7 +1337,7 @@ message ScrollToRequest {
 
 message MoveToRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -1347,7 +1352,7 @@ message MoveToRequest {
 
 message ClickRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -1368,7 +1373,7 @@ message ClickRequest {
 
 message DragRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -1385,7 +1390,7 @@ message DragRequest {
 
 message FillRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -1412,14 +1417,14 @@ message FillRequest {
 
 message SetBlockListRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // URL wildcard patterns to block. Empty list clears the blocklist.
   repeated string patterns = 3;
 }
 
 message SetStaticPathsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // URL wildcard patterns to match. Empty disables caching.
   repeated string patterns = 3;
   string blob_name = 4;
@@ -1427,7 +1432,7 @@ message SetStaticPathsRequest {
 
 message WaitForAnyRequestRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   repeated string patterns = 3;
   // Per-pattern abort flag (1 = block, 0 = observe only). Omit to observe all.
   repeated int32 abort_flags = 4;
@@ -1445,7 +1450,7 @@ message WaitForAnyRequestResponse {
 
 message WaitForAnyResponseRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   repeated string patterns = 3;
   // Per-pattern abort flag (1 = replace with empty 200, 0 = pass through).
   repeated int32 abort_flags = 4;
@@ -1463,7 +1468,7 @@ message WaitForAnyResponseResponse {
 
 message ModifyRequestRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string url_pattern = 3;
   repeated HeaderModification modifications = 4;
   // Override POST/PUT/PATCH body. Empty = no body change.
@@ -1485,7 +1490,7 @@ message ModifyRequestResponse {
 
 message StartNetworkCaptureRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // URL wildcards to capture; empty captures everything in the session.
   // Prefix an entry with "!" to exclude it.
   repeated string patterns = 3;
@@ -1505,7 +1510,7 @@ message StartNetworkCaptureRequest {
 
 message StopNetworkCaptureRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message StopNetworkCaptureResponse {
@@ -1520,7 +1525,7 @@ message StopNetworkCaptureResponse {
 
 message StreamNetworkExchangesRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message NetworkExchangeEvent {
@@ -1598,7 +1603,7 @@ message NetworkExchange {
 
 message GetNetworkBodyRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // request_body_id or response_body_id of an exchange.
   string body_id = 3;
   // First byte to read; 0 when unset.
@@ -1629,7 +1634,7 @@ message GetNetworkBodyResponse {
 
 message GetCookiesRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message GetCookiesResponse {
@@ -1643,13 +1648,13 @@ message GetCookiesResponse {
 
 message SetCookiesRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   repeated CookieParam cookies = 3;
 }
 
 message ClearCookiesRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -1672,7 +1677,7 @@ message StorageOriginEntry {
 
 message GetStorageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // If set, only this origin is returned (e.g. "https://example.com").
   // Otherwise all origins with localStorage data are returned.
   optional string origin = 3;
@@ -1690,7 +1695,7 @@ message GetStorageResponse {
 
 message SetStorageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Entries to write, grouped by origin. Accepts the same structure
   // GetStorage returns, so a dump can be fed back verbatim.
   repeated StorageOriginEntry storage = 3;
@@ -1700,7 +1705,7 @@ message SetStorageRequest {
 
 message ClearStorageRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // If set, only this origin's storage is deleted; otherwise all origins.
   optional string origin = 3;
 }
@@ -1750,7 +1755,7 @@ message ClientIdentity {
 
 message GetClientIdentityRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Include the context's cookies in the response.
   optional bool include_cookies = 3;
   // Include the context's localStorage in the response.
@@ -1810,7 +1815,7 @@ message AuthSession {
 
 message GetAuthSessionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message GetAuthSessionResponse {
@@ -1825,7 +1830,7 @@ message GetAuthSessionResponse {
 
 message SetAuthSessionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Session to import (as returned by GetAuthSession).
   AuthSession session = 3;
 }
@@ -1836,7 +1841,7 @@ message SetAuthSessionRequest {
 
 message GetDOMRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   optional string frame_id = 4;
   // -1 = full tree (default), 0 = root only, N = root + N descendant levels.
@@ -1855,7 +1860,7 @@ message GetDOMResponse {
 
 message GetObservationRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   // Safety net against runaway documents; max_total_tokens is the limit that
   // normally binds. Default 800.
@@ -1908,7 +1913,7 @@ message GetObservationResponse {
 // computes sha256[:8] of the full-tree DOM JSON and returns just that.
 message GetDOMHashRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   optional string frame_id = 4;
 }
@@ -1923,7 +1928,7 @@ message GetDOMHashResponse {
 
 message StartDomMirrorRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Levels to serialize up front. Default 2 (#document -> <html> ->
   // <head>/<body>) — enough to draw a collapsed tree. -1 walks everything and
   // defeats the point of the mirror.
@@ -1958,7 +1963,7 @@ message StartDomMirrorResponse {
 
 message StopDomMirrorRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 4;
 
   reserved 3;  // was frame_id; the mirror is page-wide
@@ -1966,7 +1971,7 @@ message StopDomMirrorRequest {
 
 message GetDomChildrenRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   int32 backend_node_id = 3;
   optional string frame_id = 4;
   // Levels below the node. Default 1.
@@ -1991,7 +1996,7 @@ message GetDomChildrenResponse {
 
 message ReleaseDomSubtreeRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   int32 backend_node_id = 3;
   optional string frame_id = 4;
   string page_id = 5;
@@ -1999,7 +2004,7 @@ message ReleaseDomSubtreeRequest {
 
 message RevealDomNodeRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   int32 backend_node_id = 3;
   optional string frame_id = 4;
   string page_id = 5;
@@ -2021,7 +2026,7 @@ message RevealDomNodeResponse {
 
 message GetDomRevisionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   optional string frame_id = 3;
   string page_id = 4;
 }
@@ -2038,7 +2043,7 @@ message GetDomRevisionResponse {
 
 message StreamDomEventsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Only this page's mirror events are delivered.
   string page_id = 3;
 }
@@ -2098,7 +2103,7 @@ message DomEvent {
 
 message InspectAtPositionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   // Viewport-relative CSS pixels.
   double x = 4;
@@ -2131,7 +2136,7 @@ message InspectAtPositionResponse {
 // it lives in, into a reference that the target commands take.
 message GetNodeRefRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   int32 backend_node_id = 4;
   // The frame the mirror reported the node in. Omitted: the main frame.
@@ -2152,7 +2157,7 @@ message GetNodeRefResponse {
 
 message HighlightNodeRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   // A node of the DOM mirror, by the ids the mirror gave it. <= 0 (and no
   // ref) clears all highlights.
@@ -2171,7 +2176,7 @@ message HighlightNodeRequest {
 // key events. Targets whatever element currently has focus.
 message InsertTextRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   string text = 4;
 }
@@ -2185,7 +2190,7 @@ message InsertTextRequest {
 // solved ends it with code "captcha_failed".
 message TypeRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   string text = 4;
   // Clear the currently focused field first (Ctrl+A, Delete). Default false.
@@ -2197,7 +2202,7 @@ message TypeRequest {
 // or use one of the higher-level typing helpers in the SDK.
 message PressKeyRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   // DOM key value (e.g. "a", "Enter", "ArrowDown", "Shift").
   string key = 4;
@@ -2211,7 +2216,7 @@ message PressKeyRequest {
 
 message ReleaseKeyRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   string key = 4;
   optional string code = 5;
@@ -2221,7 +2226,7 @@ message ReleaseKeyRequest {
 
 message GetSelectionRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 }
 
@@ -2245,7 +2250,7 @@ message GetSelectionResponse {
 // stream, and works with both GPU (hardware) and software compositing.
 message ScreenshotRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
   // Image format: "png" (default), "jpeg", or "webp".
   optional string format = 4;
@@ -2272,7 +2277,7 @@ message ScreenshotResponse {
 // selector or JS expression, with `in` for where to look.
 message ReadCanvasRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 
   optional string ref = 4;
@@ -2319,7 +2324,7 @@ message ReadCanvasResponse {
 
 message SolveCaptchaRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Total time budget in ms. 0 = server default (60s).
   int32 timeout_ms = 3;
   // Retry the solve flow this many times before giving up.
@@ -2361,7 +2366,7 @@ message SolveCaptchaResponse {
 
 message EnableCaptchaAutoSolveRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Budget for one solve in milliseconds. 0/omitted: 60000.
   optional int32 solve_timeout_ms = 3;
   // Per-solve interaction retries, as in SolveCaptcha. 0/omitted uses the
@@ -2383,7 +2388,7 @@ message EnableCaptchaAutoSolveRequest {
 
 message DisableCaptchaAutoSolveRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message DisableCaptchaAutoSolveResponse {
@@ -2409,7 +2414,7 @@ message IceServer {
 
 message GetStreamConfigRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
 }
 
 message GetStreamConfigResponse {
@@ -2421,7 +2426,7 @@ message GetStreamConfigResponse {
 
 message StartStreamRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // The client's SDP offer. The browser sets it as the remote description and
   // returns its answer. Relay policy, frame rate and bitrate are decided by the
   // server — the client only offers.
@@ -2447,7 +2452,7 @@ message StartStreamResponse {
 
 message StopStreamRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   reserved 3;
 }
 
@@ -2468,7 +2473,7 @@ message ScriptLogEntry {
 
 message RunScriptRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // JavaScript source. Runs with `browser` bound to the page, so the script
   // needs no setup of its own.
   string source = 3;
@@ -2498,7 +2503,7 @@ message RunScriptResponse {
 
 message StartScriptRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string source = 3;
   string page_id = 4;
 }
@@ -2510,7 +2515,7 @@ message StartScriptResponse {
 
 message StopScriptsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // The run to cancel. Empty cancels every run on the page — the
   // distinction is deliberately explicit, because there is no undo for either.
   string run_id = 3;
@@ -2531,7 +2536,7 @@ message ScriptRun {
 
 message ListScriptRunsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   string page_id = 3;
 }
 
@@ -2543,7 +2548,7 @@ message ListScriptRunsResponse {
 
 message StreamScriptEventsRequest {
   string session_id = 1;
-  string api_key = 2;
+  string session_token = 2;
   // Report only this run. Empty reports every run on the page, which is what
   // a dashboard wants and what a single follower does not.
   string run_id = 3;

@@ -152,14 +152,14 @@ export class Page {
   readonly browser: CloudBrowser;
   private readonly client: BrowserRpcClient;
   private readonly sessionId: string;
-  private readonly apiKey: string;
+  private readonly sessionToken: string;
 
   /** @internal Constructed by CloudBrowser; get a Page from createPage(), focusedPage(), pages() or getPage(). */
-  constructor(browser: CloudBrowser, client: BrowserRpcClient, sessionId: string, apiKey: string, id: string) {
+  constructor(browser: CloudBrowser, client: BrowserRpcClient, sessionId: string, sessionToken: string, id: string) {
     this.browser = browser;
     this.client = client;
     this.sessionId = sessionId;
-    this.apiKey = apiKey;
+    this.sessionToken = sessionToken;
     this.id = id;
   }
 
@@ -182,7 +182,7 @@ export class Page {
       create(FocusPageRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("focusPage", res.error);
@@ -210,7 +210,7 @@ export class Page {
       create(ClosePageRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("closePage", resp.error);
@@ -304,7 +304,7 @@ export class Page {
     const req = create(NavigateRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       url,
     });
     if (opts?.timeoutMs) req.timeout = opts.timeoutMs;
@@ -341,7 +341,7 @@ export class Page {
     const req = create(LoadHTMLRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       url,
       html,
       headers: headersToProto(opts?.headers),
@@ -487,7 +487,7 @@ export class Page {
     const req = create(EvaluateRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       expression,
       in: container ? container.chainWithSelf() : [],
       noAwait: opts?.noAwait === true,
@@ -721,7 +721,7 @@ export class Page {
     const req = create(WaitForAnyParamsSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       conditions: pbConds,
       // Left unset unless the caller passed one, so the API applies its default.
       timeout: opts?.timeoutMs,
@@ -785,7 +785,7 @@ export class Page {
     const req = create(ClickRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       ...elementFields(target),
     });
     if (opts?.button) req.button = opts.button;
@@ -838,7 +838,7 @@ export class Page {
     const req = create(FillRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       text,
       ...elementFields(target),
     });
@@ -878,7 +878,7 @@ export class Page {
     const req = create(MoveToRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       ...elementFields(target),
     });
     const resp = await this.client.moveTo(req);
@@ -916,7 +916,7 @@ export class Page {
     const req = create(ScrollToRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       ...elementFields(target),
     });
     const resp = await this.client.scrollTo(req);
@@ -1002,7 +1002,7 @@ export class Page {
     const req = create(DragRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       ...elementFields(target),
     });
     if (spec.offsetX !== undefined) req.offsetX = spec.offsetX;
@@ -1100,7 +1100,7 @@ export class Page {
     const req = create(SelectOptionRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       ...elementFields(target),
     });
     withKey(req);
@@ -1139,7 +1139,7 @@ export class Page {
     const req = create(GetDOMRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (frameId) req.frameId = frameId;
     if (opts?.depth !== undefined) req.depth = opts.depth;
@@ -1174,7 +1174,7 @@ export class Page {
     const req = create(GetDOMHashRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (frameId) req.frameId = frameId;
     const resp = await this.client.getDOMHash(req);
@@ -1241,7 +1241,7 @@ export class Page {
     const req = create(GetObservationRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (opts?.format !== undefined) req.format = opts.format;
     if (opts?.maxElementsPerFrame !== undefined) {
@@ -1308,7 +1308,7 @@ export class Page {
     const req = create(ScreenshotRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (opts?.format !== undefined) req.format = opts.format;
     if (opts?.quality !== undefined) req.quality = opts.quality;
@@ -1374,7 +1374,7 @@ export class Page {
     const req = create(ReadCanvasRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       ...elementFields(target),
     });
     if (opts?.format !== undefined) req.format = opts.format;
@@ -1473,7 +1473,7 @@ export class Page {
       create(StreamDomEventsRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
       { signal: abort.signal, onHeader: () => subscribed() },
     );
@@ -1507,7 +1507,7 @@ export class Page {
     // Snapshot only now: taken before the subscription exists, changes between
     // the two would be lost with nothing to indicate it.
     try {
-      mirror.install(await this.startDomMirror(opts));
+      await mirror.open();
     } catch (err) {
       abort.abort();
       throw err;
@@ -1530,7 +1530,7 @@ export class Page {
     const req = create(StartDomMirrorRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (opts.depth !== undefined) req.depth = opts.depth;
     if (opts.pierce !== undefined) req.pierce = opts.pierce;
@@ -1549,7 +1549,7 @@ export class Page {
       create(StopDomMirrorRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("stopDomMirror", res.error);
@@ -1581,7 +1581,7 @@ export class Page {
     const req = create(GetDomChildrenRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       backendNodeId,
     });
     if (frameId) req.frameId = frameId;
@@ -1606,7 +1606,7 @@ export class Page {
     const req = create(ReleaseDomSubtreeRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       backendNodeId,
     });
     if (frameId) req.frameId = frameId;
@@ -1637,7 +1637,7 @@ export class Page {
     const req = create(RevealDomNodeRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       backendNodeId,
     });
     if (frameId) req.frameId = frameId;
@@ -1664,7 +1664,7 @@ export class Page {
     const req = create(GetDomRevisionRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (frameId) req.frameId = frameId;
     const resp = await this.client.getDomRevision(req);
@@ -1706,7 +1706,7 @@ export class Page {
       create(InspectAtPositionRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         x,
         y,
       }),
@@ -1749,7 +1749,7 @@ export class Page {
     const req = create(HighlightNodeRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (target) {
       if (!target.refValue) {
@@ -1799,7 +1799,7 @@ export class Page {
     const req = create(GetNodeRefRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       backendNodeId,
     });
     if (frameId) req.frameId = frameId;
@@ -1831,7 +1831,7 @@ export class Page {
     const req = create(HighlightNodeRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       backendNodeId,
     });
     if (frameId) req.frameId = frameId;
@@ -1863,7 +1863,7 @@ export class Page {
       create(InsertTextRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         text,
       }),
     );
@@ -1911,7 +1911,7 @@ export class Page {
     const req = create(TypeRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       text,
     });
     if (opts?.clearFirst) req.clearFirst = true;
@@ -1949,7 +1949,7 @@ export class Page {
     const req = create(PressKeyRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       key,
     });
     if (opts?.code) req.code = opts.code;
@@ -1978,7 +1978,7 @@ export class Page {
     const req = create(ReleaseKeyRequestSchema, {
       sessionId: this.sessionId,
       pageId: this.id,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       key,
     });
     if (opts?.code) req.code = opts.code;
@@ -2010,7 +2010,7 @@ export class Page {
       create(GetSelectionRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("getSelection", resp.error);
@@ -2072,7 +2072,7 @@ export class Page {
       create(SolveCaptchaRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         timeoutMs: opts?.timeoutMs ?? 0,
         retryAmount: opts?.retryAmount ?? 0,
         reportFailure: true,
@@ -2186,7 +2186,7 @@ export class Page {
   }
 
   private reactionScope(): ReactionScope {
-    return { client: this.client, sessionId: this.sessionId, apiKey: this.apiKey, pageId: this.id };
+    return { client: this.client, sessionId: this.sessionId, sessionToken: this.sessionToken, pageId: this.id };
   }
 
   // ──────────────────────────────────────────────────────────────────
@@ -2237,7 +2237,7 @@ esult holds
       create(RunScriptRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         source,
       }),
     );
@@ -2294,7 +2294,7 @@ esult holds
       create(StreamScriptEventsRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
       { signal: abort.signal, onHeader: () => subscribed() },
     );
@@ -2329,7 +2329,7 @@ esult holds
         create(StartScriptRequestSchema, {
           sessionId: this.sessionId,
           pageId: this.id,
-          apiKey: this.apiKey,
+          sessionToken: this.sessionToken,
           source,
         }),
       );
@@ -2389,7 +2389,7 @@ esult holds
       create(StreamScriptEventsRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         runId,
       }),
       { signal: abort.signal },
@@ -2421,7 +2421,7 @@ esult holds
       create(StopScriptsRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         runId,
       }),
     );
@@ -2452,7 +2452,7 @@ esult holds
       create(ListScriptRunsRequestSchema, {
         sessionId: this.sessionId,
         pageId: this.id,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     return resp.runs.map((run) => ({

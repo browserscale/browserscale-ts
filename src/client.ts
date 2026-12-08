@@ -59,6 +59,7 @@ import type { StorageOriginEntry } from "./storage.ts";
 import type { AuthSession } from "./auth-session.ts";
 import type { ClientIdentity, ClientIdentityOptions } from "./identity.ts";
 import type { ProxyOptions } from "./config.ts";
+import { identityFromJson, type Identity } from "./rent.ts";
 import {
   authSessionFromProto,
   authSessionToProto,
@@ -86,28 +87,36 @@ type BrowserRpcClient = Client<typeof Browser>;
  * document is a {@link Page} method; get the page from {@link focusedPage},
  * {@link pages} or {@link getPage}.
  *
- * Construct via rentBrowser() / createWebSocketBrowser() — never
- * directly.
+ * Construct via {@link Browserscale.rent}, {@link Browserscale.connect},
+ * connectSession() or createWebSocketBrowser() — never directly.
+ *
+ * Every call on the session is made with its session token, not with the
+ * account's API key: the token opens this one session and nothing else, so
+ * a session can be handed to code that must not hold the key. See
+ * {@link CloudBrowser.getSessionToken}.
  */
 export class CloudBrowser {
   private readonly client: BrowserRpcClient;
   private readonly sessionId: string;
-  private readonly apiKey: string;
+  private readonly sessionToken: string;
   private readonly _transport: Transport;
-  private readonly _fingerprint: string;
+  private readonly _identity: Identity;
   private readonly _stopFn?: () => Promise<SessionUsage | undefined>;
+  private readonly _grpcUrl: string;
 
   constructor(
     transport: Transport,
     sessionId: string,
-    apiKey: string,
-    fingerprint: string,
+    sessionToken: string,
     stopFn?: () => Promise<SessionUsage | undefined>,
+    identity?: Identity,
+    grpcUrl: string = "",
   ) {
+    this._grpcUrl = grpcUrl;
     this._transport = transport;
     this.sessionId = sessionId;
-    this.apiKey = apiKey;
-    this._fingerprint = fingerprint;
+    this.sessionToken = sessionToken;
+    this._identity = identity ?? identityFromJson(undefined);
     this.client = withPageClosed(createClient(Browser, transport), (id) => this.getPage(id));
     this._stopFn = stopFn;
   }
@@ -121,23 +130,77 @@ export class CloudBrowser {
     return this.sessionId;
   }
 
-  /** Returns the API key used to rent this session. */
-  getApiKey(): string {
-    return this.apiKey;
+  /**
+   * Returns the token this handle drives the session with.
+   *
+   * Pass it on, with {@link CloudBrowser.getSessionId} and
+   * {@link CloudBrowser.getGrpcUrl}, to whoever is to drive the session
+   * without the account's API key; they attach with connectSession(), or in
+   * a browser with createWebSocketBrowser(). The token opens this one
+   * session, cannot stop it, and ends with it.
+   *
+   * @returns the session token
+   *
+   * @example
+   * const browser = await client.rent();
+   * await handOver({
+   *   grpcUrl: browser.getGrpcUrl(),
+   *   sessionId: browser.getSessionId(),
+   *   sessionToken: browser.getSessionToken(),
+   * });
+   */
+  getSessionToken(): string {
+    return this.sessionToken;
   }
 
-  /** Returns the browser fingerprint id in use for this session. */
-  getFingerprint(): string {
-    return this._fingerprint;
+  /**
+   * Returns the gRPC endpoint the session is driven through, which
+   * connectSession() takes. Empty on a handle from createWebSocketBrowser(),
+   * which is not connected over gRPC.
+   */
+  getGrpcUrl(): string {
+    return this._grpcUrl;
+  }
+
+  /**
+   * Returns what the session's pages see of its device and of where it is:
+   * the cores and memory, the screen, the graphics card, the languages,
+   * timezone and keyboard, the user agent.
+   *
+   * Its `token` is the device: given to a later rent as
+   * {@link RentOptions.identity} it brings back the same cores and memory,
+   * the same mouse and keyboard with the same hand on them, and a graphics
+   * card of the same model. Keep it with whatever the session logged into,
+   * so the account meets the device it knows.
+   *
+   * The identity is fixed when the session is rented, so this is no call.
+   * On a handle from {@link createWebSocketBrowser} it is empty;
+   * {@link Browserscale.connect} has it.
+   *
+   * @returns Identity of the session
+   *
+   * @example
+   * const browser = await client.rent();
+   * const id = browser.getIdentity();
+   * console.log(id.cores, id.memoryGB, id.gpu, id.timezone);
+   * await saveForAccount(id.token);
+   *
+   * // later, the same device again
+   * const again = await client.rent({ identity: savedToken });
+   */
+  getIdentity(): Identity {
+    return this._identity;
   }
 
   /**
    * Releases the session and closes the underlying transport.
    *
-   * For sessions created via {@link rentBrowser} this also calls the browserscale
-   * stop endpoint to release the rental. For sessions attached with
-   * {@link createWebSocketBrowser} the rental stays untouched; only the
-   * transport is closed.
+   * For sessions from {@link Browserscale.rent} or {@link Browserscale.connect}
+   * this also calls the browserscale stop endpoint to release the rental. A
+   * handle from connectSession() or createWebSocketBrowser() holds a session
+   * token alone, which drives the session but does not end it: there the
+   * rental stays untouched and nothing is reported. The account that rented
+   * the session ends it, with {@link Browserscale.stop}.
    *
    * @returns SessionUsage what the session consumed over its whole life, read
    *   as it was torn down - no {@link CloudBrowser.getUsage} call is needed
@@ -194,7 +257,7 @@ export class CloudBrowser {
   ): Promise<void> {
     const req = create(SetProxyRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (proxyHost) {
       req.proxyHost = proxyHost;
@@ -228,7 +291,7 @@ export class CloudBrowser {
     const resp = await this.client.createPage(
       create(CreatePageRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("createPage", resp.error);
@@ -255,7 +318,7 @@ export class CloudBrowser {
     const resp = await this.client.getFocusedPage(
       create(GetFocusedPageRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     return this.getPage(resp.pageId);
@@ -284,7 +347,7 @@ export class CloudBrowser {
     const resp = await this.client.getPages(
       create(GetPagesRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("pages", resp.error);
@@ -302,7 +365,7 @@ export class CloudBrowser {
    * await page.navigate("https://example.com");
    */
   getPage(pageId: string): Page {
-    return new Page(this, this.client, this.sessionId, this.apiKey, pageId);
+    return new Page(this, this.client, this.sessionId, this.sessionToken, pageId);
   }
 
   /**
@@ -359,7 +422,7 @@ export class CloudBrowser {
     const stream = this.client.streamContextEvents(
       create(StreamContextEventsRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
       { signal: abort.signal },
     );
@@ -407,7 +470,7 @@ export class CloudBrowser {
     const resp = await this.client.getUsage(
       create(GetUsageRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("getUsage", resp.error);
@@ -487,7 +550,7 @@ export class CloudBrowser {
     }
     const req = create(EnableCaptchaAutoSolveRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (o.solveTimeoutMs) req.solveTimeoutMs = o.solveTimeoutMs;
     if (o.retryAmount) req.retryAmount = o.retryAmount;
@@ -515,7 +578,7 @@ export class CloudBrowser {
     const resp = await this.client.disableCaptchaAutoSolve(
       create(DisableCaptchaAutoSolveRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("disableCaptchaAutoSolve", resp.error);
@@ -594,7 +657,7 @@ export class CloudBrowser {
   }
 
   private reactionScope(): ReactionScope {
-    return { client: this.client, sessionId: this.sessionId, apiKey: this.apiKey, pageId: "" };
+    return { client: this.client, sessionId: this.sessionId, sessionToken: this.sessionToken, pageId: "" };
   }
 
   // ──────────────────────────────────────────────────────────────────
@@ -625,7 +688,7 @@ export class CloudBrowser {
     const res = await this.client.setBlockList(
       create(SetBlockListRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         patterns,
       }),
     );
@@ -655,7 +718,7 @@ export class CloudBrowser {
     const res = await this.client.setStaticPaths(
       create(SetStaticPathsRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         blobName,
         patterns,
       }),
@@ -702,7 +765,7 @@ export class CloudBrowser {
     const { urls, aborts } = splitRequestPatterns(patterns);
     const req = create(WaitForAnyRequestRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       patterns: urls,
       abortFlags: aborts,
     });
@@ -752,7 +815,7 @@ export class CloudBrowser {
     const { urls, aborts } = splitRequestPatterns(patterns);
     const req = create(WaitForAnyResponseRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       patterns: urls,
       abortFlags: aborts,
     });
@@ -806,7 +869,7 @@ export class CloudBrowser {
   ): Promise<InterceptedRequest | null> {
     const req = create(ModifyRequestRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       urlPattern,
       modifications: headerModsToProto(opts?.modifications),
     });
@@ -894,7 +957,7 @@ export class CloudBrowser {
     const res = await this.client.startNetworkCapture(
       create(StartNetworkCaptureRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         patterns: opts.patterns ?? [],
         bodies: opts.bodies ?? "none",
         bodyPatterns: opts.bodyPatterns ?? [],
@@ -915,7 +978,7 @@ export class CloudBrowser {
     const resp = await this.client.stopNetworkCapture(
       create(StopNetworkCaptureRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("stopNetworkCapture", resp.error);
@@ -999,7 +1062,7 @@ export class CloudBrowser {
     }
     const req = create(GetNetworkBodyRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
       bodyId,
     });
     if (offset && offset > 0) req.offset = BigInt(Math.floor(offset));
@@ -1059,7 +1122,7 @@ export class CloudBrowser {
     const stream = this.client.streamNetworkExchanges(
       create(StreamNetworkExchangesRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
       { signal: abort.signal, onHeader: () => subscribed() },
     );
@@ -1105,7 +1168,7 @@ export class CloudBrowser {
     const resp = await this.client.getCookies(
       create(GetCookiesRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("getCookies", resp.error);
@@ -1133,7 +1196,7 @@ export class CloudBrowser {
     const res = await this.client.setCookies(
       create(SetCookiesRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         cookies: cookieParamsToProto(cookies),
       }),
     );
@@ -1154,7 +1217,7 @@ export class CloudBrowser {
     const res = await this.client.clearCookies(
       create(ClearCookiesRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("clearCookies", res.error);
@@ -1190,7 +1253,7 @@ export class CloudBrowser {
   async getStorage(origin?: string): Promise<StorageOriginEntry[]> {
     const req = create(GetStorageRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (origin) req.origin = origin;
     const resp = await this.client.getStorage(req);
@@ -1228,7 +1291,7 @@ export class CloudBrowser {
     const res = await this.client.setStorage(
       create(SetStorageRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         storage: storageEntriesToProto(storage),
       }),
     );
@@ -1255,7 +1318,7 @@ export class CloudBrowser {
   async clearStorage(origin?: string): Promise<void> {
     const req = create(ClearStorageRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (origin) req.origin = origin;
     const res = await this.client.clearStorage(req);
@@ -1291,7 +1354,7 @@ export class CloudBrowser {
   async getClientIdentity(opts: ClientIdentityOptions = {}): Promise<ClientIdentity> {
     const req = create(GetClientIdentityRequestSchema, {
       sessionId: this.sessionId,
-      apiKey: this.apiKey,
+      sessionToken: this.sessionToken,
     });
     if (opts.withCookies) req.includeCookies = true;
     if (opts.withStorage || opts.storageOrigin) req.includeStorage = true;
@@ -1327,7 +1390,7 @@ export class CloudBrowser {
     const resp = await this.client.getAuthSession(
       create(GetAuthSessionRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("getAuthSession", resp.error);
@@ -1355,7 +1418,7 @@ export class CloudBrowser {
     const res = await this.client.setAuthSession(
       create(SetAuthSessionRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         session: authSessionToProto(session),
       }),
     );
@@ -1389,7 +1452,7 @@ export class CloudBrowser {
     const resp = await this.client.getStreamConfig(
       create(GetStreamConfigRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     return resp.iceServers.map((s) => ({
@@ -1437,7 +1500,7 @@ export class CloudBrowser {
     const resp = await this.client.startStream(
       create(StartStreamRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
         offerSdp,
       }),
     );
@@ -1464,7 +1527,7 @@ export class CloudBrowser {
     const res = await this.client.stopStream(
       create(StopStreamRequestSchema, {
         sessionId: this.sessionId,
-        apiKey: this.apiKey,
+        sessionToken: this.sessionToken,
       }),
     );
     throwCommandError("stopStream", res.error);

@@ -24,9 +24,10 @@ npm install browserscale-ts
 ```
 
 ```ts
-import { rentBrowser, BrowserConfig, css, captcha, request, type WaitRequestResult } from "browserscale-ts";
+import { Browserscale, css, captcha, request, type WaitRequestResult } from "browserscale-ts";
 
-const browser = await rentBrowser(new BrowserConfig(process.env.BROWSERSCALE_API_KEY!, 300, "", 0, "", ""));
+const client = new Browserscale(process.env.BROWSERSCALE_API_KEY!);
+const browser = await client.rent();
 try {
   const page = await browser.createPage();
   await page.navigate("https://example.com/login");
@@ -54,6 +55,8 @@ Get a key in your [panel](https://browserscale.cloud/panel/account). Node 18+, E
 - **Network from the browser's own stack.** Every request, including workers and service workers, with the headers as they were sent and every redirect hop. Bodies stay in the browser until you ask for one. [Network →](https://browserscale.cloud/docs/guides/network)
 - **Captchas solved in place.** browserscale's own solver, no third-party solving service. With auto-solve on, the click a challenge interrupts waits and then carries on. [Captchas →](https://browserscale.cloud/docs/guides/captchas)
 - **Nothing for the page to see.** No injected scripts and no DevTools handshake. Canvas, WebGL and audio are rendered on real consumer GPUs.
+- **A device that comes back.** `browser.getIdentity()` says what the page sees of the device: cores, memory, screen, graphics card, languages, timezone. Its `token` is one string; `client.rent({ identity: token })` is that device again next week, down to the polling rate of its mouse.
+- **A session you can hand on.** The API key rents and stops; the browser is driven with a session token that opens that one session and nothing else. Pass `browser.getSessionToken()` to a worker or a web page, and `connectSession` (or `createWebSocketBrowser` in the browser) drives it there without your key. [Concepts →](https://browserscale.cloud/docs/concepts)
 - **BrowserVM** *(early access)*. Your JavaScript runs next to the page, not in it: a cross-origin iframe is plain `contentDocument`, and each step costs microseconds instead of a round trip. [BrowserVM →](https://browserscale.cloud/browservm)
 
 Everything else, from cookies and DBSC sign-ins to the live DOM mirror and agent observations, is in the [docs](https://browserscale.cloud/docs).
