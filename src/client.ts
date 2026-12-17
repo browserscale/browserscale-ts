@@ -103,6 +103,7 @@ export class CloudBrowser {
   private readonly _identity: Identity;
   private readonly _stopFn?: () => Promise<SessionUsage | undefined>;
   private readonly _grpcUrl: string;
+  private readonly _isolation: string;
 
   constructor(
     transport: Transport,
@@ -111,8 +112,10 @@ export class CloudBrowser {
     stopFn?: () => Promise<SessionUsage | undefined>,
     identity?: Identity,
     grpcUrl: string = "",
+    isolation: string = "",
   ) {
     this._grpcUrl = grpcUrl;
+    this._isolation = isolation;
     this._transport = transport;
     this.sessionId = sessionId;
     this.sessionToken = sessionToken;
@@ -190,6 +193,25 @@ export class CloudBrowser {
    */
   getIdentity(): Identity {
     return this._identity;
+  }
+
+  /**
+   * Returns what keeps the session's browser apart from the other sessions
+   * on its machine: `"container"` for a session rented with
+   * {@link RentOptions.isolation}, `""` for a browser like every other.
+   *
+   * A handle that holds the session's token alone, from
+   * {@link connectSession} or {@link createWebSocketBrowser}, returns `""`
+   * whatever the session was rented with.
+   *
+   * @returns the isolation of the session's rent
+   *
+   * @example
+   * const browser = await client.rent({ isolation: IsolationContainer });
+   * console.log(browser.getIsolation()); // "container"
+   */
+  getIsolation(): string {
+    return this._isolation;
   }
 
   /**

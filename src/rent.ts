@@ -30,15 +30,18 @@ export interface Proxy {
 }
 
 /**
- * {@link RentOptions.gpu} left out: a graphics card of whichever model, for
- * an account that rents graphics cards.
+ * {@link RentOptions.gpu} left out: a graphics card of whichever model.
  */
 export const AnyGPU = "";
 /**
- * {@link RentOptions.gpu} for a session without a graphics card of its own,
- * for an account that would get one.
+ * {@link RentOptions.gpu} for a session without a graphics card of its own.
  */
 export const NoGPU = "none";
+/**
+ * {@link RentOptions.isolation} for a session whose browser process is its
+ * own and runs inside a Windows process container.
+ */
+export const IsolationContainer = "container";
 /** The limit, in seconds, of a rent whose {@link RentOptions} name none. */
 export const DefaultRentSeconds = 600;
 /**
@@ -83,18 +86,35 @@ export interface RentOptions {
    */
   identity?: string;
   /**
-   * The graphics card the session would like to render on. Whether it gets
-   * one is the account's: an account that rents graphics cards gets one
-   * with every session, any other none, whatever `gpu` says.
+   * The graphics card the session would like to render on. Every session
+   * gets one unless it asks for none.
    *
    * Omitted, which is {@link AnyGPU}, is whichever card has room, or the
    * model `identity` had. A name is that model, as {@link Identity.gpu}
    * gave it, e.g. `"NVIDIA GeForce RTX 4070 Ti"`: a model whose cards are
    * all taken gives another one, and {@link Identity.gpuChanged} says so; a
    * name no card goes by is refused with `UNKNOWN_GPU`. {@link NoGPU} is a
-   * session without a card for an account that would get one.
+   * session without a card, on a machine that has none.
    */
   gpu?: string;
+  /**
+   * Keeps the session's browser apart from the other sessions on its
+   * machine.
+   *
+   * Omitted is a browser like every other: each of its pages runs in a
+   * sandboxed process of its own, and the browser process behind them is
+   * one several sessions share. {@link IsolationContainer} gives the
+   * session a browser process of its own, inside a Windows process
+   * container, with the page sandbox unchanged: nothing of another session
+   * is in that process, and what gets out of a page's sandbox is still
+   * inside the container.
+   *
+   * Such a session starts a few tenths of a second slower and has prices of
+   * its own. An account whose prices have none for it is refused with
+   * `ISOLATION_NOT_OFFERED`, and a rent no machine can give it to right now
+   * with `ISOLATION_UNAVAILABLE`. Pages see no difference.
+   */
+  isolation?: string;
   /** Ends the rent call early; the session is released if it was created. */
   signal?: AbortSignal;
 }
@@ -128,8 +148,7 @@ export interface Identity {
   gpu: string;
   /**
    * The rent asked for another card than `gpu`, by its token or by name, and
-   * did not get it: no card of that model had room, or the account gets no
-   * card.
+   * did not get it: no card of that model had room.
    */
   gpuChanged: boolean;
   /** The country whose languages, locale and keyboard apply. */
@@ -169,6 +188,8 @@ export interface Session {
    * does not list it yet.
    */
   identity: Identity;
+  /** {@link RentOptions.isolation} of the session's rent, `""` without one. */
+  isolation: string;
   /** The endpoint the session is driven from. */
   grpcUrl: string;
 }
@@ -192,10 +213,13 @@ export type RentErrorCode =
   | "INSUFFICIENT_CREDITS"
   | "SESSION_LIMIT_REACHED"
   // The options: a duration the account may not rent for, an identity token
-  // that is none, a graphics card by a name none goes by.
+  // that is none, a graphics card by a name none goes by, an isolation
+  // there is not, and one the account's prices have none for.
   | "INVALID_RENT_DURATION"
   | "INVALID_FINGERPRINT"
   | "UNKNOWN_GPU"
+  | "INVALID_ISOLATION"
+  | "ISOLATION_NOT_OFFERED"
   // The proxy: one that cannot be a proxy as given, none on a deployment
   // without managed proxies, one that did not connect, one that stopped
   // answering while the browser was built, an exit IP another account is
@@ -208,6 +232,7 @@ export type RentErrorCode =
   | "PROXY_CHECK_UNAVAILABLE"
   // The service, all of them worth another try later.
   | "NO_CAPACITY_AVAILABLE"
+  | "ISOLATION_UNAVAILABLE"
   | "BROWSER_CREATION_FAILED"
   | "RENTS_PAUSED"
   | "MAINTENANCE"
@@ -367,6 +392,14 @@ export function rentBody(apiKey: string, options: RentOptions): Record<string, u
       body.gpu = gpu;
     }
   }
+
+  const isolation = options.isolation?.trim().toLowerCase();
+  if (isolation) {
+    if (isolation !== IsolationContainer) {
+      throw new RentError("rent", "INVALID_ISOLATION", `there is no isolation "${options.isolation}"`);
+    }
+    body.isolation = isolation;
+  }
   return body;
 }
 
@@ -380,6 +413,8 @@ export interface Rented {
   timezone: string;
   acceptLanguage: string;
   identity: Identity;
+  /** The isolation the session has; `""` from a server that knows none. */
+  isolation: string;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -465,6 +500,7 @@ export class RentApi {
       timezone,
       acceptLanguage: str(data.acceptLanguage),
       identity: identityFromJson(data.identity, { token: str(data.fingerprint), country: countryCode, timezone }),
+      isolation: str(data.isolation),
     };
   }
 
@@ -509,6 +545,7 @@ export function sessionFromJson(s: Record<string, unknown>, now: number): Sessio
     proxyHost: str(s.proxyHost),
     publicIp: str(s.publicIp),
     identity: identityFromJson(s.identity, { country, timezone }),
+    isolation: str(s.isolation),
     grpcUrl: str(s.grpcUrl),
   };
   if (typeof s.remainingSeconds === "number") {

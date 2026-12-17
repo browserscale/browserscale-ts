@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import {
-  Browserscale, RentError, BrowserScaleError, parseProxy, AnyGPU, NoGPU, UntilStopped, connectSession,
+  Browserscale, RentError, BrowserScaleError, parseProxy, AnyGPU, NoGPU, IsolationContainer, UntilStopped, connectSession,
 } from "../dist/index.js";
 import { Browser } from "../dist/gen/wrc_pb.js";
 
@@ -72,6 +72,7 @@ for (const [name, options, want] of [
     fingerprint: "fp1.c8.m16.s7f3a9c21e4b8d065", gpu: "NVIDIA GeForce RTX 4070 Ti",
   }],
   ["any card", { gpu: AnyGPU }, {}],
+  ["no isolation", { isolation: " " }, {}],
   ["no card", { gpu: "None" }, { gpu: NoGPU }],
   ["until stopped", { durationSeconds: UntilStopped }, { rentDuration: -1 }],
   ["proxy as a URL", { proxy: "socks5://user:p%40ss@proxy.example.com:1080" },
@@ -104,6 +105,26 @@ await assert.rejects(client.rent(), (e) => e instanceof RentError && e.message =
 answer["/rent"] = "<html>bad gateway</html>";
 await assert.rejects(client.rent(), (e) => !(e instanceof RentError) && e instanceof BrowserScaleError && e.message.includes("HTTP 502"));
 await assert.rejects(client.rent({ signal: AbortSignal.abort() }), (e) => e.name === "AbortError");
+
+// A session with an isolation is one only when the API says it is: an API
+// from before isolations rents a browser like every other, which the rent
+// stops rather than hand out.
+answer["/rent"] = { ...rented, sessionId: "s20", isolation: "container" };
+const stopsBefore = calls["/stop"].length;
+browser = await client.rent({ isolation: " Container " });
+assert.equal(last("/rent").isolation, IsolationContainer);
+assert.equal(browser.getIsolation(), "container");
+assert.equal(calls["/stop"].length, stopsBefore);
+const rentsBefore = calls["/rent"].length;
+await assert.rejects(client.rent({ isolation: "vm" }), (e) => e instanceof RentError && e.code === "INVALID_ISOLATION");
+assert.equal(calls["/rent"].length, rentsBefore);
+answer["/rent"] = { success: false, error: "ISOLATION_NOT_OFFERED" };
+await assert.rejects(client.rent({ isolation: IsolationContainer }), (e) => e instanceof RentError && e.code === "ISOLATION_NOT_OFFERED");
+answer["/rent"] = { ...rented, sessionId: "s21" };
+await assert.rejects(client.rent({ isolation: IsolationContainer }), (e) =>
+  e instanceof RentError && e.code === "ISOLATION_UNAVAILABLE" && e.detail.includes("older than this SDK"));
+assert.deepEqual(last("/stop"), { sessionId: "s21", apiKey: "bsk_test" });
+assert.equal((await client.rent()).getIsolation(), "");
 
 // A rent that comes without a token to drive it with is released again.
 answer["/rent"] = { success: true, grpcUrl: "grpc://127.0.0.1:1", sessionId: "s10" };

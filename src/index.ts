@@ -11,6 +11,7 @@ export {
   parseProxy,
   AnyGPU,
   NoGPU,
+  IsolationContainer,
   DefaultRentSeconds,
   UntilStopped,
   type RentOptions,

@@ -151,6 +151,7 @@ export class Browserscale {
       () => this.api.stop(this.apiKey, found.id),
       found.identity,
       found.grpcUrl,
+      found.isolation,
     );
   }
 
@@ -233,6 +234,17 @@ async function open(
       `rent failed: the API at ${api.endpoint} returned no session token; it is older than this SDK`,
     );
   }
+  const asked = typeof body.isolation === "string" ? body.isolation : "";
+  if (rented.isolation !== asked) {
+    // An API from before isolations ignores the option and rents a browser
+    // like every other, which is not what was asked for.
+    await api.stop(apiKey, rented.sessionId).catch(() => undefined);
+    throw new RentError(
+      "rent",
+      "ISOLATION_UNAVAILABLE",
+      `the API at ${api.endpoint} rented a browser without the isolation "${asked}", it is older than this SDK; the session was stopped`,
+    );
+  }
   const transport = createGrpcTransport({ baseUrl: grpcBaseUrl(rented.grpcUrl) });
   return new CloudBrowser(
     transport,
@@ -241,6 +253,7 @@ async function open(
     () => api.stop(apiKey, rented.sessionId),
     rented.identity,
     rented.grpcUrl,
+    rented.isolation,
   );
 }
 
