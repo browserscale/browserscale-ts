@@ -56,6 +56,22 @@ service Browser {
   // their own: the stop endpoint returns them.
   rpc GetUsage(GetUsageRequest) returns (GetUsageResponse);
 
+  // Downloads — every file a page of the session downloads is kept in the
+  // session, whatever started it: a click, a script, a tab opened for the
+  // file, or DownloadUrl. Nothing is asked and nothing is opened. WaitForAny's
+  // download condition reports a download once it ended; GetDownloads lists
+  // them all, running ones with their progress. The files go with the session.
+  rpc GetDownloads(GetDownloadsRequest) returns (GetDownloadsResponse);
+  // Cancels the download if it still runs, deletes its file and takes it off
+  // the list, which frees its share of the session's download quota.
+  rpc RemoveDownload(RemoveDownloadRequest) returns (CommandResult);
+  // Downloads a URL whatever the server says about how to show it: the way to
+  // get a file the browser would otherwise display, such as a PDF. The request
+  // is made as the focused page would make it, with the session's cookies,
+  // proxy and identity; before the first CreatePage it fails with NO_PAGE.
+  // Answers once the download began, not once it ended.
+  rpc DownloadUrl(DownloadUrlRequest) returns (DownloadUrlResponse);
+
   // Page navigation / content
   rpc Navigate(NavigateRequest) returns (NavigateResponse);
   rpc LoadHTML(LoadHTMLRequest) returns (CommandResult);
@@ -609,14 +625,66 @@ message WaitNetworkCondition {
   bool abort = 2;
 }
 
-// Exactly one of `selector`, `js_expression`, `captcha`, `request` or
-// `response` must be set per condition. `visible` and `steady_time` only
-// apply to element conditions (selector / js_expression).
+// A file a page of the session downloaded, or is downloading. A session may
+// keep 1 GiB of downloads; the download that would take it past that is ended
+// with reason "quota_exceeded", and RemoveDownload makes room again.
+message DownloadInfo {
+  // Names the download in GetDownloads, RemoveDownload and a wait.
+  string download_id = 1;
+  // The page that started it. Where a link opened a tab only for the download,
+  // which the browser closes again, this is the page with the link. Absent
+  // once that page closed.
+  optional string page_id = 2;
+  // Where the file came from, after redirects.
+  string url = 3;
+  // The name the site and the URL suggest for the file, as a browser would
+  // save it.
+  string suggested_filename = 4;
+  // Content type the server declared; empty if it declared none.
+  string mime_type = 5;
+  // "in_progress", or how it ended: "completed", "canceled" (the browser gave
+  // it up without an error) or "interrupted" (see reason). A download that
+  // ended does not start again.
+  string state = 6;
+  // Bytes written so far; the size of the file once completed. 0 for a
+  // download that ended any other way: its partial file is deleted.
+  int64 received_bytes = 7;
+  // The size the server announced. Absent if it announced none.
+  optional int64 total_bytes = 8;
+  // Present iff state is "interrupted": "network_failed" (the connection
+  // failed or timed out), "server_failed" (the server refused, or sent
+  // something other than it announced), "quota_exceeded" (the session's
+  // download quota would have been exceeded) or "failed" (anything else).
+  optional string reason = 9;
+  // Present iff state is "completed": an https URL that answers a GET with the
+  // file, and a Range request with a part of it. It needs no key: whoever has
+  // the link has the file. It works for as long as the session runs and the
+  // download has not been removed.
+  optional string link = 10;
+}
+
+// A download a wait condition watches for. It matches once the download
+// ended, however it ended: state says whether the file is there.
+message WaitDownloadCondition {
+  // This download. Omitted: the oldest download of the session that has ended
+  // and that no wait has returned yet.
+  optional string download_id = 1;
+  // With download_id omitted: only a download whose URL matches this wildcard
+  // ("*" spans any characters), either the URL it was asked for or the one it
+  // came from after redirects. Not together with download_id.
+  optional string url_pattern = 2;
+}
+
+// Exactly one of `selector`, `js_expression`, `captcha`, `request`,
+// `response` or `download` must be set per condition. `visible` and
+// `steady_time` only apply to element conditions (selector / js_expression).
 //
-// selector, js_expression and captcha are states: they match when the page is
-// (or becomes) in that state. request and response are events: they match the
-// first matching request issued after the wait started (response: once its
-// response is complete), so start the wait before the action that triggers it.
+// selector, js_expression, captcha and download are states: they match when
+// the page (for download: the session) is or becomes in that state, so a
+// download that ended before the wait started still matches. request and
+// response are events: they match the first matching request issued after the
+// wait started (response: once its response is complete), so start the wait
+// before the action that triggers it.
 message WaitCondition {
   optional string selector = 1;
   optional string js_expression = 2;
@@ -631,8 +699,12 @@ message WaitCondition {
   // scope: without it, a selector or captcha is looked for on the whole page
   // and an expression runs in the main document, whatever the other
   // conditions of the call say. A condition inside a frame that does not
-  // exist yet waits for the frame too. Not for request / response.
+  // exist yet waits for the frame too. Not for request / response / download.
   repeated Container in = 8;
+  // A download of the session that has ended. Each ended download is handed
+  // to one wait only, unless the condition names it by download_id. An empty
+  // message is the oldest one no wait has returned yet.
+  WaitDownloadCondition download = 9;
 }
 
 // Which of a CSS selector's matches a command took, when it was not simply the
@@ -674,13 +746,14 @@ message WaitCaptchaMatch {
 
 message WaitResult {
   int32 index = 1;
-  // What matched: "element", "captcha", "request" or "response". Empty when
-  // nothing matched. Exactly the field of that name below is set.
+  // What matched: "element", "captcha", "request", "response" or "download".
+  // Empty when nothing matched. Exactly the field of that name below is set.
   string kind = 8;
   WaitElementMatch element = 9;
   InterceptedRequest request = 10;
   InterceptedResponse response = 11;
   WaitCaptchaMatch captcha = 12;
+  DownloadInfo download = 13;
   // False iff nothing matched before the deadline. Redundant with index -1, and
   // carried anyway so every command answers the same question the same way.
   bool success = 7;
@@ -696,7 +769,9 @@ message WaitResult {
 message WaitConditionStatus {
   int32 index = 1;
   // "not_found" | "found_hidden" | "found_occluded" | "pending_steady" |
-  // "not_seen" (request / response conditions: nothing matching happened).
+  // "not_seen" (request / response / download conditions: nothing matching
+  // happened) | "in_progress" (download condition: a matching download is
+  // running and has not ended).
   string state = 2;
   // Reference to the element last seen for this condition; empty if it was
   // never found or the match was not an element.
@@ -1198,6 +1273,48 @@ message GetUsageRequest {
 message GetUsageResponse {
   SessionUsage usage = 1;
   // Always true today: this command has no semantic failure of its own.
+  bool success = 2;
+  optional CommandError error = 3;
+}
+
+message GetDownloadsRequest {
+  string session_id = 1;
+  string session_token = 2;
+}
+
+message GetDownloadsResponse {
+  // Every download of the session in the order they began, whatever its state
+  // and whether a wait has returned it.
+  repeated DownloadInfo downloads = 1;
+  // Always true today: this command has no semantic failure of its own.
+  bool success = 2;
+  optional CommandError error = 3;
+}
+
+// Fails with code "not_found" when the session has no download with this id
+// (any more).
+message RemoveDownloadRequest {
+  string session_id = 1;
+  string session_token = 2;
+  string download_id = 3;
+}
+
+message DownloadUrlRequest {
+  string session_id = 1;
+  string session_token = 2;
+  // http, https, or a blob: or data: URL of the focused page.
+  string url = 3;
+  // Sent as the Referer header. Omitted: none.
+  optional string referrer = 4;
+}
+
+message DownloadUrlResponse {
+  // Present iff success is true. Its state is "in_progress", or already an
+  // ended one if the request failed or the file was small.
+  DownloadInfo download = 1;
+  // False iff no download began; then error carries the code: "invalid_url"
+  // (the URL does not parse, or is not one a page may download) or
+  // "not_started" (the browser dropped the request before a download began).
   bool success = 2;
   optional CommandError error = 3;
 }

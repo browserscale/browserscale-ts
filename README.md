@@ -13,7 +13,7 @@ Real Chromium in the cloud, driven from inside the engine: waits the page report
 [![node](https://img.shields.io/badge/node-18%2B-0a0a0a?style=flat-square&logo=node.js)](https://nodejs.org)
 [![license](https://img.shields.io/badge/license-MIT-0a0a0a?style=flat-square)](LICENSE)
 
-[Docs](https://browserscale.cloud/docs) · [Quickstart](https://browserscale.cloud/docs/quickstart) · [API reference](https://browserscale.cloud/docs/api-reference/ts) · [Discord](https://discord.gg/SfE9C9K28D)
+[Docs](https://browserscale.cloud/docs) · [Quickstart](https://browserscale.cloud/docs/quickstart) · [API reference](https://browserscale.cloud/docs/api-reference/ts) · [Discord](https://discord.gg/pn8QuVuAsr)
 
 </div>
 

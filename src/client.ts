@@ -8,6 +8,10 @@ import {
   CreatePageRequestSchema,
   GetFocusedPageRequestSchema,
   GetUsageRequestSchema,
+  GetDownloadsRequestSchema,
+  RemoveDownloadRequestSchema,
+  DownloadUrlRequestSchema,
+  type DownloadInfo as ProtoDownloadInfo,
   SetBlockListRequestSchema,
   SetStaticPathsRequestSchema,
   WaitForAnyRequestRequestSchema,
@@ -37,6 +41,7 @@ import { BrowserScaleError, CommandError, noPageFrom, pageClosedFrom, throwComma
 import { Page } from "./page.ts";
 import type {
   CaptchaAutoSolveOpts,
+  DownloadInfo,
   InterceptedRequest,
   InterceptedResponse,
   NetworkBody,
@@ -66,6 +71,7 @@ import {
   clientIdentityFromProto,
   cookieParamFromProto,
   cookieParamsToProto,
+  downloadInfoFromProto,
   headerModsToProto,
   interceptedRequestFromProto,
   interceptedResponseFromProto,
@@ -500,6 +506,101 @@ export class CloudBrowser {
       throw new BrowserScaleError("getUsage: the server sent no usage");
     }
     return sessionUsageFromProto(resp.usage);
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // Downloads
+  // ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Returns every download of the browser in the order they began: running
+   * ones with their progress, ended ones until {@link DownloadInfo.remove} or
+   * the end of the browser takes them away. Whether a {@link download} wait
+   * has returned a download makes no difference here, so this also finds one
+   * a wait missed.
+   *
+   * @returns DownloadInfo[], each a snapshot as of this call
+   *
+   * Rejects only on a transport failure - a dead session, a broken connection.
+   * This call has no semantic failure of its own, so there are no error codes to
+   * branch on.
+   *
+   * @example
+   * for (const d of await browser.downloads()) {
+   *   console.log(d.suggestedFilename, d.state, d.receivedBytes, "of", d.totalBytes);
+   * }
+   */
+  async downloads(): Promise<DownloadInfo[]> {
+    const resp = await this.client.getDownloads(
+      create(GetDownloadsRequestSchema, {
+        sessionId: this.sessionId,
+        sessionToken: this.sessionToken,
+      }),
+    );
+    throwCommandError("getDownloads", resp.error);
+    return resp.downloads.map((d) => this._download(d));
+  }
+
+  /**
+   * Downloads a URL whatever the server says about how to show it: the way
+   * to get a file the browser would otherwise display, such as a PDF.
+   *
+   * The request is made as the focused page would make it, with the browser's
+   * cookies, proxy and identity, so it needs the browser to have a page. It
+   * resolves once the download began, that is when the answer started to
+   * arrive or the request failed: the result's `state` is usually
+   * `"in_progress"`. A {@link download} condition with the same URL waits for
+   * its end. A URL the server refuses, with a 404 for one, is a download as
+   * well: it ends `"interrupted"` with the reason `"server_failed"`.
+   *
+   * @param url - what to download: http, https, or a blob: or data: URL of
+   *   the focused page
+   *
+   * @returns DownloadInfo as of the moment the download began
+   *
+   * @throws {@link CommandError} - code `"invalid_url"`: the URL does not
+   *   parse, or is not one a page may download. Code `"not_started"`: the
+   *   browser dropped the request before a download began
+   * @throws {@link NoPageError} - the browser has no page yet;
+   *   {@link createPage} opens the first
+   *
+   * @example
+   * const report = "https://example.com/reports/2026.pdf";
+   * await browser.downloadUrl(report);
+   * const r = await page.wait(download().url(report));
+   * if (r.download.state === "completed") console.log(r.download.receivedBytes, "bytes");
+   */
+  async downloadUrl(url: string): Promise<DownloadInfo> {
+    const resp = await this.client.downloadUrl(
+      create(DownloadUrlRequestSchema, {
+        sessionId: this.sessionId,
+        sessionToken: this.sessionToken,
+        url,
+      }),
+    );
+    throwCommandError("downloadUrl", resp.error);
+    if (!resp.download) {
+      throw new BrowserScaleError("downloadUrl: the server sent no download");
+    }
+    return this._download(resp.download);
+  }
+
+  /** @internal A download as the SDK hands it out, bound to this browser. */
+  _download(d: ProtoDownloadInfo): DownloadInfo {
+    return downloadInfoFromProto(
+      d,
+      (id) => this.getPage(id),
+      async (downloadId) => {
+        const res = await this.client.removeDownload(
+          create(RemoveDownloadRequestSchema, {
+            sessionId: this.sessionId,
+            sessionToken: this.sessionToken,
+            downloadId,
+          }),
+        );
+        throwCommandError("removeDownload", res.error);
+      },
+    );
   }
 
   // ──────────────────────────────────────────────────────────────────

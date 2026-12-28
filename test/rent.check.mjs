@@ -5,11 +5,14 @@
 // Run: npm test
 import http from "node:http";
 import http2 from "node:http2";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import {
-  Browserscale, RentError, BrowserScaleError, parseProxy, AnyGPU, NoGPU, IsolationContainer, UntilStopped, connectSession,
+  Browserscale, RentError, BrowserScaleError, CommandError, parseProxy, AnyGPU, NoGPU, IsolationContainer, UntilStopped, connectSession,
 } from "../dist/index.js";
 import { Browser } from "../dist/gen/wrc_pb.js";
 
@@ -231,6 +234,55 @@ for (const args of [["", "s1", "t"], [grpcUrl, "", "t"], [grpcUrl, "s1", ""]]) {
   assert.throws(() => connectSession(...args), BrowserScaleError);
 }
 gateway.close();
+
+// A download's file: read from its link, saved whole or not at all.
+const fileBody = Buffer.alloc(200000, "0123456789");
+const fileServer = http.createServer((req, res) => {
+  if (req.url === "/file") { res.writeHead(200, { "Content-Length": fileBody.length }); res.end(fileBody); return; }
+  if (req.url === "/short") { res.writeHead(200, { "Content-Length": fileBody.length }); res.write(fileBody.subarray(0, 100)); res.destroy(); return; }
+  const gone = req.url === "/gone";
+  res.writeHead(gone ? 404 : 502, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(gone
+    ? { success: false, error: "DOWNLOAD_NOT_FOUND" }
+    : { success: false, error: "DOWNLOAD_UNAVAILABLE", message: "The machine does not serve it." }));
+});
+await new Promise((r) => fileServer.listen(0, "127.0.0.1", r));
+const fileUrl = `http://127.0.0.1:${fileServer.address().port}`;
+const proto = (link, state = "completed") => ({
+  downloadId: "dl", url: "https://shop.test/invoice.pdf", suggestedFilename: "invoice.pdf", mimeType: "application/pdf",
+  state, receivedBytes: 200000n, ...(link && { link: fileUrl + link }),
+});
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bs-download-"));
+try {
+  const d = handed._download(proto("/file"));
+  assert.equal(d.link, fileUrl + "/file");
+  const read = Buffer.from(await new Response(await d.stream()).arrayBuffer());
+  assert.ok(read.equals(fileBody));
+  const saved = path.join(tmp, "made", "on", "the", "way", "invoice.pdf");
+  await d.saveTo(saved);
+  assert.ok(fs.readFileSync(saved).equals(fileBody));
+  fs.writeFileSync(saved, "old");
+  await d.saveTo(saved);
+  assert.ok(fs.readFileSync(saved).equals(fileBody));
+
+  const broken = path.join(tmp, "broken.pdf");
+  await assert.rejects(handed._download(proto("/short")).saveTo(broken));
+  assert.equal(fs.existsSync(broken), false);
+
+  const failed = (command, code) => (e) => e instanceof CommandError && e.command === command && e.code === code;
+  await assert.rejects(handed._download(proto("/gone")).saveTo(broken), failed("saveTo", "not_found"));
+  assert.equal(fs.existsSync(broken), false);
+  await assert.rejects(handed._download(proto("/gone")).stream(), failed("stream", "not_found"));
+  await assert.rejects(handed._download(proto("/unavailable")).saveTo(broken),
+    (e) => !(e instanceof CommandError) && e instanceof BrowserScaleError && e.message.includes("DOWNLOAD_UNAVAILABLE: The machine does not serve it."));
+  const running = handed._download(proto("", "in_progress"));
+  assert.equal(running.link, undefined);
+  await assert.rejects(running.saveTo(broken), (e) => failed("saveTo", "no_file")(e) && e.message.includes("in_progress"));
+  await assert.rejects(running.stream(), failed("stream", "no_file"));
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fileServer.close();
+}
 
 server.close();
 console.log("all checks passed");

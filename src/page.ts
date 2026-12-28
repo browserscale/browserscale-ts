@@ -10,6 +10,7 @@ import {
   WaitForAnyParamsSchema,
   WaitConditionSchema,
   WaitNetworkConditionSchema,
+  WaitDownloadConditionSchema,
   ClickRequestSchema,
   FillRequestSchema,
   MoveToRequestSchema,
@@ -45,6 +46,7 @@ import {
 } from "./gen/wrc_pb.ts";
 import {
   CaptchaCondition,
+  DownloadCondition,
   Locator,
   RequestCondition,
   ResponseCondition,
@@ -81,6 +83,7 @@ import type {
   WaitCaptchaResult,
   WaitRequestResult,
   WaitResponseResult,
+  WaitDownloadResult,
   ReactionInfo,
 } from "./types.ts";
 import type {
@@ -599,6 +602,7 @@ export class Page {
   async wait(condition: CaptchaCondition, opts?: WaitOpts): Promise<WaitCaptchaResult>;
   async wait(condition: RequestCondition, opts?: WaitOpts): Promise<WaitRequestResult>;
   async wait(condition: ResponseCondition, opts?: WaitOpts): Promise<WaitResponseResult>;
+  async wait(condition: DownloadCondition, opts?: WaitOpts): Promise<WaitDownloadResult>;
   async wait(condition: WaitCondition, opts?: WaitOpts): Promise<WaitResult>;
   async wait(condition: WaitCondition, opts?: WaitOpts): Promise<WaitResult> {
     return this.waitAny([condition], opts);
@@ -612,16 +616,18 @@ export class Page {
    *   - {@link css} / {@link js} — an element (or a truthy expression)
    *   - {@link captcha} — a supported captcha or bot-protection challenge
    *   - {@link request} / {@link response} — a network request or its response
+   *   - {@link download} — a download that has ended
    *
-   * Element and captcha conditions are states: they match if the page already
-   * is (or becomes) in that state. Request and response conditions are
-   * events: only what happens after the wait started counts. A wait does not
-   * block the page, so start it first, trigger the action (click,
+   * Element, captcha and download conditions are states: they match if the
+   * page already is (or becomes) in that state, and a download that ended
+   * before the wait started still counts. Request and response conditions
+   * are events: only what happens after the wait started counts. A wait does
+   * not block the page, so start it first, trigger the action (click,
    * solveCaptcha, navigate…), then await it.
    *
    * The result's `.index` points to the entry in `conditions` that matched
    * and `.kind` says which kind it was; narrow on `kind` to reach `element`,
-   * `request` or `response`.
+   * `captcha`, `request`, `response` or `download`.
    *
    * Every condition looks where its own locator says, whatever the others
    * say: a {@link css} condition on the whole page with every frame, a
@@ -704,6 +710,14 @@ export class Page {
           ? create(WaitConditionSchema, { request: net })
           : create(WaitConditionSchema, { response: net });
       }
+      if (cond instanceof DownloadCondition) {
+        return create(WaitConditionSchema, {
+          download: create(WaitDownloadConditionSchema, {
+            // Left unset without a pattern: any download.
+            urlPattern: cond.urlPattern || undefined,
+          }),
+        });
+      }
       if (!cond.selector && !cond.jsExpression) {
         throw new BrowserScaleError(
           `browserscale.waitAny: condition ${i} has neither selector nor JS expression (a reference, a frame or at() is not a wait condition; put a css() or js() locator in the frame with in())`,
@@ -727,7 +741,7 @@ export class Page {
       timeout: opts?.timeoutMs,
     });
 
-    return unwrapWait(await this.client.waitForAny(req));
+    return unwrapWait(await this.client.waitForAny(req), (d) => this.browser._download(d));
   }
 
   // ──────────────────────────────────────────────────────────────────

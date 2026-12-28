@@ -22,6 +22,7 @@ import {
   type Container as ProtoContainer,
   type PageInfo as ProtoPageInfo,
   type SessionUsage as ProtoSessionUsage,
+  type DownloadInfo as ProtoDownloadInfo,
   type Header as ProtoHeader,
   type InterceptedRequest as ProtoInterceptedRequest,
   type InterceptedResponse as ProtoInterceptedResponse,
@@ -44,6 +45,7 @@ import {
 } from "../gen/wrc_pb.ts";
 import type {
   CaptchaInterruption,
+  DownloadInfo,
   DragResult,
   ElementResult,
   FocusedElement,
@@ -79,6 +81,7 @@ import type { ClientIdentity, ProxyConfig, UaBrand } from "../identity.ts";
 import type { HeaderModification, RequestPattern } from "../network.ts";
 import { Locator } from "../locator.ts";
 import type { Page } from "../page.ts";
+import { openDownloadFile, saveDownloadFile } from "./download-file.ts";
 
 // ──────────────────────────────────────────────────────────────────────
 // Element-target fields shared by every action request
@@ -383,7 +386,10 @@ function waitConditionStatusFromProto(c: ProtoWaitConditionStatus): WaitConditio
 }
 
 /** Maps a WaitResult; throws {@link WaitError} when no condition matched before the deadline. */
-export function unwrapWait(r: ProtoWaitResult): WaitResult {
+export function unwrapWait(
+  r: ProtoWaitResult,
+  download: (d: ProtoDownloadInfo) => DownloadInfo,
+): WaitResult {
   if (r.error) {
     throw new WaitError({
       code: r.error.code,
@@ -428,8 +434,38 @@ export function unwrapWait(r: ProtoWaitResult): WaitResult {
       if (response) return { ...base, kind: "response", response };
       break;
     }
+    case "download":
+      if (r.download) return { ...base, kind: "download", download: download(r.download) };
+      break;
   }
   throw new BrowserScaleError(`browserscale.wait: unexpected match kind "${r.kind}"`);
+}
+
+/**
+ * `page` makes the handle of the page that started the download, `remove`
+ * is what {@link DownloadInfo.remove} calls with the download's id.
+ */
+export function downloadInfoFromProto(
+  d: ProtoDownloadInfo,
+  page: (id: string) => Page,
+  remove: (downloadId: string) => Promise<void>,
+): DownloadInfo {
+  const id = d.downloadId;
+  return {
+    id,
+    ...(d.pageId && { page: page(d.pageId) }),
+    url: d.url,
+    suggestedFilename: d.suggestedFilename,
+    mimeType: d.mimeType,
+    state: d.state,
+    receivedBytes: Number(d.receivedBytes),
+    totalBytes: d.totalBytes === undefined ? -1 : Number(d.totalBytes),
+    ...(d.reason && { reason: d.reason }),
+    ...(d.link && { link: d.link }),
+    saveTo: (path) => saveDownloadFile(d.link, d.state, path),
+    stream: () => openDownloadFile("stream", d.link, d.state),
+    remove: () => remove(id),
+  };
 }
 
 // ──────────────────────────────────────────────────────────────────────

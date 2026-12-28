@@ -796,11 +796,43 @@ export class ResponseCondition {
 }
 
 /**
+ * DownloadCondition is the wait condition built by {@link download}. It is
+ * accepted by {@link Page.wait}/{@link Page.waitAny} only.
+ */
+export class DownloadCondition {
+  readonly type = "download" as const;
+
+  /** @internal The URL wildcard the download has to match; undefined for any. */
+  constructor(readonly urlPattern?: string) {}
+
+  /**
+   * Narrows the condition to a download whose URL matches `urlPattern`:
+   * either the URL it was asked for or, after redirects, the one the file
+   * came from.
+   *
+   * @param urlPattern - URL wildcard; `*` matches any character span
+   *
+   * @returns a new DownloadCondition narrowed to the pattern
+   *
+   * @example
+   * const r = await page.wait(download().url("*\/export/*.csv"));
+   */
+  url(urlPattern: string): DownloadCondition {
+    return new DownloadCondition(urlPattern);
+  }
+}
+
+/**
  * Anything {@link Page.wait}/{@link Page.waitAny} accepts: an element
  * {@link Locator} ({@link css} / {@link js}), {@link captcha},
- * {@link request} or {@link response}.
+ * {@link request}, {@link response} or {@link download}.
  */
-export type WaitCondition = Locator | CaptchaCondition | RequestCondition | ResponseCondition;
+export type WaitCondition =
+  | Locator
+  | CaptchaCondition
+  | RequestCondition
+  | ResponseCondition
+  | DownloadCondition;
 
 /**
  * captcha matches as soon as a supported captcha or bot-protection
@@ -873,4 +905,33 @@ export function request(urlPattern: string): RequestCondition {
  */
 export function response(urlPattern: string): ResponseCondition {
   return new ResponseCondition(urlPattern);
+}
+
+/**
+ * download matches once a download of the browser has ended: the oldest one
+ * that has ended and that no wait has returned yet.
+ *
+ * It is a state, like {@link css}, not an event like {@link request}: the
+ * browser keeps its downloads, so the wait may start after the click that
+ * caused the download, and one that has already ended matches at once. Each
+ * download is handed to one wait only; {@link CloudBrowser.downloads} lists
+ * them all. It watches the whole browser, not only the page the wait is
+ * called on: a download started by another tab counts too.
+ *
+ * Ended is not completed. On a match the result's `kind` is `"download"` and
+ * `download` carries the download as it ended; check its `state` before
+ * relying on the file. While a matching download still runs at the timeout,
+ * its entry in {@link WaitError}'s conditions says `"in_progress"`.
+ *
+ * @returns DownloadCondition usable only as a wait condition
+ *
+ * @example
+ * await page.click(css("a.invoice"));
+ * const r = await page.waitAny([download(), css(".error")]);
+ * if (r.kind === "download" && r.download.state === "completed") {
+ *   console.log(r.download.suggestedFilename, r.download.receivedBytes);
+ * }
+ */
+export function download(): DownloadCondition {
+  return new DownloadCondition();
 }

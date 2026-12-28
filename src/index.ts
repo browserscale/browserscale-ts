@@ -42,9 +42,11 @@ export {
   CaptchaCondition,
   RequestCondition,
   ResponseCondition,
+  DownloadCondition,
   captcha,
   request,
   response,
+  download,
 } from "./locator.ts";
 export type { WaitCondition } from "./locator.ts";
 
@@ -82,6 +84,9 @@ export type {
   Header,
   InterceptedRequest,
   InterceptedResponse,
+  DownloadInfo,
+  DownloadState,
+  DownloadReason,
   NetworkExchange,
   NetworkResourceType,
   NetworkServedFrom,
@@ -95,6 +100,7 @@ export type {
   WaitCaptchaResult,
   WaitRequestResult,
   WaitResponseResult,
+  WaitDownloadResult,
   WaitElement,
   WaitCaptcha,
   WaitConditionStatus,

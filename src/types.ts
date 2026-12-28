@@ -202,6 +202,143 @@ export interface InterceptedResponse {
 }
 
 /**
+ * DownloadState says how far a download is: still arriving
+ * (`"in_progress"`), all there (`"completed"`), given up by the browser
+ * without an error (`"canceled"`) or failed (`"interrupted"`, see
+ * {@link DownloadInfo.reason}).
+ *
+ * Typed as a union with a `string` fallback so a state from a newer browser
+ * still carries its value through instead of failing to type.
+ */
+export type DownloadState =
+  | "in_progress"
+  | "completed"
+  | "canceled"
+  | "interrupted"
+  | (string & {});
+
+/**
+ * DownloadReason says why a download was interrupted: the connection failed
+ * or timed out (`"network_failed"`), the server refused or sent something
+ * other than it announced (`"server_failed"`), the file did not fit into what
+ * the browser may keep (`"quota_exceeded"`, see {@link DownloadInfo}), or
+ * anything else (`"failed"`).
+ */
+export type DownloadReason =
+  | "network_failed"
+  | "server_failed"
+  | "quota_exceeded"
+  | "failed"
+  | (string & {});
+
+/**
+ * DownloadInfo is a file a page of the browser downloaded, or is downloading.
+ *
+ * The browser keeps every download, whatever started it: a click, a script, a
+ * tab opened only for the file, or {@link CloudBrowser.downloadUrl}. Nothing
+ * is asked and nothing is opened, and the page stays where it is. Get one
+ * from a {@link download} wait condition once it ended, or from
+ * {@link CloudBrowser.downloads} at any time.
+ *
+ * A DownloadInfo is a snapshot: `state` and `receivedBytes` are as of the
+ * call that returned it. A completed one has its file:
+ * {@link DownloadInfo.saveTo} and {@link DownloadInfo.stream} fetch it, and
+ * {@link DownloadInfo.link} is where from.
+ * The files go with the browser. A browser may keep
+ * 1 GiB of them; the download that would take it past that ends as
+ * `"interrupted"` with reason `"quota_exceeded"`, and
+ * {@link DownloadInfo.remove} makes room again.
+ */
+export interface DownloadInfo {
+  /** Names the download for the life of the browser. */
+  id: string;
+  /**
+   * The page that started the download. Where a link opened a tab only for
+   * the file, which the browser closes again, it is the page with the link.
+   * Undefined once that page closed.
+   */
+  page?: Page;
+  /** Where the file came from, after redirects. */
+  url: string;
+  /**
+   * The name the site and the URL suggest for the file, as a browser would
+   * save it.
+   */
+  suggestedFilename: string;
+  /** The content type the server declared; empty if it declared none. */
+  mimeType: string;
+  state: DownloadState;
+  /**
+   * What has arrived so far; the size of the file once `state` is
+   * `"completed"`. 0 for a download that ended any other way: the browser
+   * keeps no partial file.
+   */
+  receivedBytes: number;
+  /** The size the server announced, -1 if it announced none. */
+  totalBytes: number;
+  /** Why the download was interrupted. Set only when `state` is `"interrupted"`. */
+  reason?: DownloadReason;
+  /**
+   * An https URL that answers a GET with the file, and a Range request with
+   * a part of it: what {@link DownloadInfo.saveTo} and
+   * {@link DownloadInfo.stream} read, and what can be handed to anything
+   * else that fetches a URL. It needs no key: whoever has the link has the
+   * file, for as long as the browser runs and the download has not been
+   * removed. Set only when `state` is `"completed"`.
+   */
+  link?: string;
+  /**
+   * Writes the file to `path` on this machine, creating the folders on the
+   * way and replacing a file that is already there. The file is read from
+   * {@link DownloadInfo.link} as it is written, so its size is not held in
+   * memory. Nothing is left at `path` if it fails. Node only: in a browser,
+   * read {@link DownloadInfo.stream} or open the link.
+   *
+   * @param path - where the file goes; `suggestedFilename` is the name the
+   *   site gave it
+   *
+   * @throws {@link CommandError} - code `"no_file"`: the download has no
+   *   file, it did not complete. Code `"not_found"`: the file is gone, the
+   *   browser ended or the download was removed
+   *
+   * @example
+   * await page.click(css("a.invoice"));
+   * const { download: d } = await page.wait(download());
+   * if (d.state === "completed") await d.saveTo(`invoices/${d.suggestedFilename}`);
+   */
+  saveTo(path: string): Promise<void>;
+  /**
+   * Reads the file as it arrives from {@link DownloadInfo.link}: into a
+   * buffer, a hash, an upload.
+   *
+   * @returns a stream of the file's bytes
+   *
+   * @throws {@link CommandError} - code `"no_file"`: the download has no
+   *   file, it did not complete. Code `"not_found"`: the file is gone, the
+   *   browser ended or the download was removed
+   *
+   * @example
+   * const bytes = new Uint8Array(await new Response(await d.stream()).arrayBuffer());
+   * console.log(bytes.length, "bytes of", d.mimeType);
+   */
+  stream(): Promise<ReadableStream<Uint8Array>>;
+  /**
+   * Forgets the download: it is canceled if it still runs, its file is
+   * deleted and it leaves {@link CloudBrowser.downloads}. That frees its
+   * share of what the browser may keep.
+   *
+   * @throws {@link CommandError} - code `"not_found"`: the browser has no
+   *   such download any more
+   *
+   * @example
+   * for (const d of await browser.downloads()) {
+   *   if (d.state !== "completed") await d.remove();
+   * }
+   */
+  remove(): Promise<void>;
+}
+
+/**
  * NetworkResourceType is the kind of load an exchange belongs to.
  *
  * Typed as a union with a `string` fallback so an exchange from a newer browser
@@ -384,7 +521,8 @@ export type WaitResult =
   | WaitElementResult
   | WaitCaptchaResult
   | WaitRequestResult
-  | WaitResponseResult;
+  | WaitResponseResult
+  | WaitDownloadResult;
 
 /** The `kind` of a {@link WaitResult}. */
 export type WaitKind = WaitResult["kind"];
@@ -429,6 +567,15 @@ export interface WaitRequestResult extends WaitResultBase {
 export interface WaitResponseResult extends WaitResultBase {
   kind: "response";
   response: InterceptedResponse;
+}
+
+/**
+ * A {@link download} condition matched: the download ended. Its `state` says
+ * how.
+ */
+export interface WaitDownloadResult extends WaitResultBase {
+  kind: "download";
+  download: DownloadInfo;
 }
 
 /** The element a {@link css} or {@link js} wait condition matched. */
@@ -572,7 +719,8 @@ export interface WaitConditionStatus {
    * Last observed state: `"not_found"`, `"found_hidden"`, `"found_occluded"`
    * (only when the condition required visibility), `"pending_steady"`, or
    * `"not_seen"` for a {@link request} / {@link response} condition that never
-   * saw a matching request.
+   * saw a matching request. A {@link download} condition says `"not_seen"`
+   * when no matching download began, and `"in_progress"` when one still runs.
    */
   state: string;
   /**
